@@ -1,0 +1,89 @@
+pipeline {
+    agent any
+
+    environment {
+        ANSIBLE = '/home/ubuntu/ansible-venv/bin/ansible'
+        ANSIBLE_PLAYBOOK = '/home/ubuntu/ansible-venv/bin/ansible-playbook'
+        ANSIBLE_LINT = '/home/ubuntu/ansible-venv/bin/ansible-lint'
+
+        INVENTORY = 'Ansible/Playbook/CI/inventory/hosts.ini'
+        PLAYBOOK = 'Ansible/Playbook/CI/playbook.yml'
+    }
+
+    stages {
+
+        stage('Checkout') {
+            steps {
+                checkout scm
+            }
+        }
+
+        stage('Ansible Version') {
+            steps {
+                sh '''
+                    ${ANSIBLE} --version
+                    ${ANSIBLE_LINT} --version
+                '''
+            }
+        }
+
+        stage('Syntax Check') {
+            steps {
+                sh '''
+                    ${ANSIBLE_PLAYBOOK} \
+                    -i ${INVENTORY} \
+                    ${PLAYBOOK} \
+                    --syntax-check
+                '''
+            }
+        }
+
+        stage('Ansible Lint') {
+            steps {
+                sh '''
+                    ${ANSIBLE_LINT} ${PLAYBOOK}
+                '''
+            }
+        }
+
+        stage('Check Mode') {
+            steps {
+                sshagent(credentials: ['ansible-target-ssh']) {
+                    sh '''
+                        ${ANSIBLE_PLAYBOOK} \
+                        -i ${INVENTORY} \
+                        ${PLAYBOOK} \
+                        --check
+                    '''
+                }
+            }
+        }
+
+        stage('Playbook Execution') {
+            steps {
+                sshagent(credentials: ['ansible-target-ssh']) {
+                    sh '''
+                        ${ANSIBLE_PLAYBOOK} \
+                        -i ${INVENTORY} \
+                        ${PLAYBOOK}
+                    '''
+                }
+            }
+        }
+    }
+
+    post {
+        success {
+            echo 'Ansible CI Pipeline completed successfully.'
+        }
+
+        failure {
+            echo 'Ansible CI Pipeline failed.'
+        }
+
+        always {
+            echo "Build: ${BUILD_NUMBER}"
+            echo "Result: ${currentBuild.currentResult}"
+        }
+    }
+}
